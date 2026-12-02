@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}借还页 · 借条与袋结算{% endblock %}
+{% block body %}
+<h1>🎫 指卡借还台</h1>
+<p class="muted">
+  流程：器材员在下方<b>从现有卡号选卡</b>开具带编号的借条（押金按整数分登记）；
+  回收员收卡装袋后，在<b>袋结算</b>处填袋号与本袋借条号名单，一次结清一袋。
+  数据全部落 SQLite，Docker Compose 启动后访问 <code>/loans</code>。
+</p>
+
+{% if not cards %}
+  <div class="flash error">
+    卡号名录还是空的：请先到 <a href="{{ url_for('main.index') }}">补判台首页</a>
+    “新建指卡”录入卡号，器材员才能从现有卡号中选卡开借条。
+  </div>
+{% endif %}
+
+<div class="panel">
+  <h2 style="margin-top:0">① 器材员 · 开具借条</h2>
+  <form method="post" action="{{ url_for('loans.create_receipt') }}">
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+      <label>现有卡号
+        <select name="card_no" required style="min-width:220px">
+          <option value="" disabled selected>— 请选择卡号 —</option>
+          {% for c in cards %}
+            {% if c.open_receipt_no %}
+              <option value="{{ c.card_no }}" disabled>
+                {{ c.card_no }}（已有未还借条 {{ c.open_receipt_no }}）
+              </option>
+            {% else %}
+              <option value="{{ c.card_no }}">{{ c.card_no }}（空闲，可开借条）</option>
+            {% endif %}
+          {% endfor %}
+        </select>
+      </label>
+      <label>借用人
+        <input name="borrower" required maxlength="100" placeholder="姓名 / 部门，如 张三-定向队" style="min-width:220px">
+      </label>
+      <label>押金（整数分）
+        <input name="deposit_fen" type="number" min="0" step="1" required
+               placeholder="如 1500 = 15.00 元" style="width:200px">
+      </label>
+      <button type="submit">开具借条（生成编号）</button>
+    </div>
+    <p class="muted" style="margin-bottom:0">
+      押金以“分”为单位、必须是整数；借条号由系统按日期+序号生成（形如 <code>J20261202-0001</code>）。
+      同一卡号存在未归还借条时不能重复开具（下拉中该卡已禁用，后端也会拒绝）。
+    </p>
+  </form>
+</div>
+
+<div class="panel" style="border-color:#0969da">
+  <h2 style="margin-top:0">② 回收员 · 按袋结清（一次一袋）</h2>
+  <form method="post" action="{{ url_for('loans.settle_bag') }}">
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">
+      <label>袋号
+        <input name="bag_no" required maxlength="64" placeholder="如 BAG-20261202-01" style="min-width:220px;margin-top:4px">
+      </label>
+      <label style="flex:1;min-width:320px">
+        本袋指卡的借条号名单
+        <textarea name="receipt_nos" required
+                  placeholder="每行一个借条号，也可用逗号 / 空格分隔，例如：&#10;J20261202-0001&#10;J20261202-0002, J20261202-0003"></textarea>
+      </label>
+      <button class="green" type="submit" style="margin-top:22px">结清本袋并计退押金</button>
+    </div>
+    <p class="muted" style="margin-bottom:0">
+      提交前借条号<b>先去重</b>。名单中未归还的借条当场结清，押金逐张计入<b>本袋应退金额</b>；
+      已归还或查无借条的逐项说明、不计退款。两张袋同时交来同一张借条时，只有先结算的一袋计入退款。
+      同一袋号用<b>相同名单</b>重交，返回首次结算的明细与总额（重启服务也一样）；
+      同袋号<b>改名单</b>一律退回。
+    </p>
+  </form>
+</div>
+
+<h2>未归还借条（{{ open_receipts|length }}）</h2>
+<table>
+  <thead>
+    <tr><th>借条号</th><th>卡号</th><th>借用人</th><th>押金（分）</th><th>押金（元）</th><th>开具时间</th><th>状态</th></tr>
+  </thead>
+  <tbody>
+  {% for r in open_receipts %}
+    <tr>
+      <td><b>{{ r.receipt_no }}</b></td>
+      <td>{{ r.card_no }}</td>
+      <td>{{ r.borrower }}</td>
+      <td>{{ r.deposit_fen }}</td>
+      <td>{{ r.deposit_fen|fen_yuan }}</td>
+      <td class="muted">{{ r.created_at }}</td>
+      <td><span class="tag" style="background:#fff1e5;color:#bc4c00">未归还</span></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="muted">当前没有未归还借条。</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>最近袋结算</h2>
+<table>
+  <thead>
+    <tr><th>袋号</th><th>名单条数（去重）</th><th>当场结清</th><th>逐项说明</th><th>本袋应退（分）</th><th>应退（元）</th><th>结算时间</th><th>明细</th></tr>
+  </thead>
+  <tbody>
+  {% for b in bags %}
+    <tr>
+      <td><b>{{ b.bag_no }}</b></td>
+      <td>{{ b.item_count }}</td>
+      <td><span class="tag confirm">{{ b.settled_count }}</span></td>
+      <td><span class="tag backup">{{ b.explained_count }}</span></td>
+      <td><b>{{ b.total_fen }}</b></td>
+      <td><b>{{ b.total_fen|fen_yuan }}</b></td>
+      <td class="muted">{{ b.settled_at }}</td>
+      <td><a class="btn" href="{{ url_for('loans.bag_detail', bag_no=b.bag_no) }}">查看明细</a></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="8" class="muted">还没有袋结算记录。回收员提交第一袋后会出现在这里。</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

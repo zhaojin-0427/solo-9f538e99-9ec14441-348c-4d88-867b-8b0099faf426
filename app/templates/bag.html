@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}袋 {{ bag.bag_no }} · 结算明细{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('loans.index') }}">← 返回借还页</a></p>
+
+<h1>袋结算明细：<code>{{ bag.bag_no }}</code></h1>
+
+{% if replay_flag or bag.replayed %}
+  <div class="flash info">
+    <b>重交命中（幂等返回）：</b>袋号 <b>{{ bag.bag_no }}</b> 本次提交的名单与首次结算一致，
+    以下为<b>首次结算</b>固化的逐项明细与总额，本次没有重复记账。
+    记录保存在数据库中，服务重启后重交仍返回同一结果。
+  </div>
+{% else %}
+  <div class="panel" style="background:#ddf4ff;border-color:#b6e3ff">
+    本页为袋 <b>{{ bag.bag_no }}</b> 的首次结算记录，结算时间 {{ bag.settled_at }}。
+  </div>
+{% endif %}
+
+<div class="panel">
+  <h2 style="margin-top:0">本袋应退押金合计</h2>
+  <p style="font-size:28px;margin:6px 0">
+    <b style="color:var(--green)">{{ bag.total_fen }}</b> 分
+    ＝ <b style="color:var(--green)">{{ bag.total_yuan }}</b> 元
+  </p>
+  <p class="muted" style="margin-bottom:0">
+    名单（去重后 {{ bag.receipt_list|length }} 个借条号）：
+    {% for rn in bag.receipt_list %}<code>{{ rn }}</code>{% if not loop.last %}、{% endif %}{% endfor %}
+  </p>
+</div>
+
+<h2>逐项核对（{{ bag.items|length }} 条）</h2>
+<table>
+  <thead>
+    <tr><th>#</th><th>借条号</th><th>处理结果</th><th>计入退款（分）</th><th>说明</th></tr>
+  </thead>
+  <tbody>
+  {% for it in bag.items %}
+    <tr>
+      <td class="muted">{{ loop.index }}</td>
+      <td><b>{{ it.receipt_no }}</b></td>
+      <td>
+        {% if it.outcome == 'settled' %}
+          <span class="tag confirm">当场结清</span>
+        {% elif it.outcome == 'already_returned' %}
+          <span class="tag backup">已归还 · 不计退</span>
+        {% else %}
+          <span class="tag reject">查无借条</span>
+        {% endif %}
+      </td>
+      <td>
+        {% if it.deposit_fen > 0 %}<b>{{ it.deposit_fen }}</b>
+        <span class="muted">（{{ it.deposit_fen|fen_yuan }} 元）</span>
+        {% else %}<span class="muted">0</span>{% endif %}
+      </td>
+      <td>{{ it.detail }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+  <tfoot>
+    <tr>
+      <td colspan="3" style="text-align:right"><b>合计</b></td>
+      <td><b>{{ bag.total_fen }}</b></td>
+      <td class="muted">{{ bag.settled_count }} 张当场结清、{{ bag.explained_count }} 条说明项</td>
+    </tr>
+  </tfoot>
+</table>
+
+<p>
+  <a class="btn" href="{{ url_for('loans.index') }}">回到借还页继续操作</a>
+  <a class="btn gray" href="{{ url_for('loans.bag_detail', bag_no=bag.bag_no) }}">刷新本页（首次记录）</a>
+</p>
+{% endblock %}

@@ -41,6 +41,7 @@
 <header>
   <a href="{{ url_for('main.index') }}">🧭 定向赛补判台</a>
   <a href="{{ url_for('main.course_edit') }}">路线设置</a>
+  <a href="{{ url_for('loans.index') }}">🎫 借还页</a>
   <span class="spacer"></span>
   <span>当前身份：<b>{{ role | role_cn }}</b></span>
   <form class="inline" method="post" action="{{ url_for('main.switch_role', role='reader' if role=='referee' else 'referee') }}">
